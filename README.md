@@ -85,14 +85,23 @@ graph LR
   A[Client] --> B[API Gateway]
   B --> C[Lambda: create-appointment]
   C --> D[(DynamoDB: appointments)]
-  C -- if USE_PIPELINE=true --> E[SNS: AppointmentsTopic]
-  E --> Q1[SQS: pe-appointments]
-  E --> Q2[SQS: cl-appointments]
-  Q1 --> L1[Lambda: appointment-pe-processor -> RDS: appointments_pe]
-  Q2 --> L2[Lambda: appointment-cl-processor -> RDS: appointments_cl]
-  EB[EventBridge] --> Q3[SQS: confirmations]
-  Q3 --> L3[Lambda: confirmations-processor -> DDB.update(completed)]
-  B --> G[Lambda: list-appointments] --> D
+  C -- "USE_PIPELINE=true" --> E[[SNS: AppointmentsTopic]]
+
+  E --> Q1[[SQS: pe-appointments]]
+  E --> Q2[[SQS: cl-appointments]]
+
+  Q1 --> L1[Lambda: appointment-pe-processor]
+  Q2 --> L2[Lambda: appointment-cl-processor]
+  L1 --> R1[(RDS: appointments_pe)]
+  L2 --> R2[(RDS: appointments_cl)]
+
+  EB[EventBridge] --> Q3[[SQS: confirmations]]
+  Q3 --> U1[Lambda: confirmations-processor]
+  U1 --> D
+
+  B --> G[Lambda: list-appointments]
+  G --> D
+
 ```
 
 ---
