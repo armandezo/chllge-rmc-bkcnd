@@ -1,0 +1,22 @@
+### Crear (API Gateway - PE)
+POST https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com/appointments
+Content-Type: application/json
+
+{
+  "insuredId": "INS-001",
+  "scheduleId": 12345,
+  "countryISO": "PE"
+}
+
+### Crear (API Gateway - CL)
+POST https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com/appointments
+Content-Type: application/json
+
+{
+  "insuredId": "INS-002",
+  "scheduleId": 67890,
+  "countryISO": "CL"
+}
+
+### Listar por insuredId
+GET https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com/appointments/INS-001

@@ -1,0 +1,55 @@
+{
+  "info": {
+    "name": "Rimac Appointments API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create Appointment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/appointments",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "appointments"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"insuredId\": \"INS-PE-8050\",\n  \"scheduleId\": 12345,\n  \"countryISO\": \"PE\"\n}"
+        }
+      }
+    },
+    {
+      "name": "List by Insured",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/appointments/INS-PE-8050",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "appointments",
+            "INS-PE-8050"
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com"
+    }
+  ]
+}

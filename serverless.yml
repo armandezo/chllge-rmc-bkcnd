@@ -1,0 +1,338 @@
+service: rimac-appointments-ms
+frameworkVersion: '3'
+
+plugins:
+  - serverless-offline
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: us-east-1
+  stage: ${opt:stage, 'dev'}
+  memorySize: 256
+  timeout: 10
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:Query
+            - dynamodb:GetItem
+          Resource: { "Fn::GetAtt": [ "AppointmentsTable", "Arn" ] }
+        - Effect: Allow
+          Action: ["sns:Publish"]
+          Resource: { Ref: AppointmentsTopic }
+        - Effect: Allow
+          Action: ["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"]
+          Resource:
+            - { "Fn::GetAtt": [ "SqsPE", "Arn" ] }
+            - { "Fn::GetAtt": [ "SqsCL", "Arn" ] }
+            - { "Fn::GetAtt": [ "SqsConfirmations", "Arn" ] }
+        - Effect: Allow
+          Action: ["events:PutEvents"]
+          Resource: "*"
+        - Effect: Allow
+          Action: ["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath"]
+          Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/rimac/dev/rds/*
+        - Effect: Allow
+          Action: ["kms:Decrypt"]
+          Resource: "*"
+
+  environment:
+    TABLE_APPOINTMENTS: ${self:service}-${sls:stage}-appointments
+    USE_MEMORY: ${env:USE_MEMORY, 'false'}
+    USE_PIPELINE: ${env:USE_PIPELINE, 'true'}
+    SNS_TOPIC_ARN: { Ref: AppointmentsTopic }
+
+    # Perú
+    RDS_PE_HOST:     ${ssm:/rimac/dev/rds/pe/host}
+    RDS_PE_USER:     ${ssm:/rimac/dev/rds/pe/user}
+    RDS_PE_PASSWORD: ${ssm:/rimac/dev/rds/pe/password, true}
+    RDS_PE_DATABASE: ${ssm:/rimac/dev/rds/pe/database}
+    RDS_PE_PORT:     '3306'
+
+    # Chile
+    RDS_CL_HOST:     ${ssm:/rimac/dev/rds/cl/host}
+    RDS_CL_USER:     ${ssm:/rimac/dev/rds/cl/user}
+    RDS_CL_PASSWORD: ${ssm:/rimac/dev/rds/cl/password, true}
+    RDS_CL_DATABASE: ${ssm:/rimac/dev/rds/cl/database}
+    RDS_CL_PORT:     '3306'
+
+  httpApi:
+    cors: true
+
+custom:
+  serverless-offline:
+    httpPort: 3000
+    lambdaPort: 3002
+    noPrependStageInUrl: true
+    useChildProcesses: false
+
+functions:
+  createAppointment:
+    handler: dist/presentation/handlers/create-appointment.main
+    events:
+      - httpApi:
+          path: /appointments
+          method: POST
+
+  listAppointments:
+    handler: dist/presentation/handlers/list-appointments.main
+    events:
+      - httpApi:
+          path: /appointments/{insuredId}
+          method: GET
+
+  appointmentPeProcessor:
+    handler: dist/presentation/consumers/appointment-pe-processor.main
+    timeout: 120
+    vpc:
+      securityGroupIds:
+        - sg-01f8aab283c76ef9c   # lambda-to-rds
+      subnetIds:
+        - subnet-03b53d12335b65ce4
+        - subnet-0d79de5ec3282306e
+        - subnet-057e1cd59e13d22cb
+        - subnet-0aca62c84fc642785
+        - subnet-035f4e5765a81692f
+        - subnet-01aff156eadd9fec0
+    events:
+      - sqs:
+          arn: { "Fn::GetAtt": [ "SqsPE", "Arn" ] }
+
+  appointmentClProcessor:
+    handler: dist/presentation/consumers/appointment-cl-processor.main
+    timeout: 120
+    vpc:
+      securityGroupIds:
+        - sg-01f8aab283c76ef9c   # lambda-to-rds
+      subnetIds:
+        - subnet-03b53d12335b65ce4
+        - subnet-0d79de5ec3282306e
+        - subnet-057e1cd59e13d22cb
+        - subnet-0aca62c84fc642785
+        - subnet-035f4e5765a81692f
+        - subnet-01aff156eadd9fec0
+    events:
+      - sqs:
+          arn: { "Fn::GetAtt": [ "SqsCL", "Arn" ] }
+
+  confirmationsUpdater:
+    handler: dist/presentation/consumers/confirmations-processor.main
+    timeout: 30
+    events:
+      - sqs:
+          arn: { "Fn::GetAtt": [ "SqsConfirmations", "Arn" ] }
+
+  seedRds:
+    handler: dist/scripts/seed/seed-rds.main
+    timeout: 30
+    vpc:
+      securityGroupIds:
+        - sg-01f8aab283c76ef9c
+      subnetIds:
+        - subnet-03b53d12335b65ce4
+        - subnet-0d79de5ec3282306e
+        - subnet-057e1cd59e13d22cb
+        - subnet-0aca62c84fc642785
+        - subnet-035f4e5765a81692f
+        - subnet-01aff156eadd9fec0
+
+resources:
+  Resources:
+
+    # === Datos (DDB / SNS / SQS / EventBridge) ===
+    AppointmentsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-${sls:stage}-appointments
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - { AttributeName: insuredId, AttributeType: S }
+          - { AttributeName: createdAt, AttributeType: S }
+        KeySchema:
+          - { AttributeName: insuredId, KeyType: HASH }
+          - { AttributeName: createdAt, KeyType: RANGE }
+
+    AppointmentsTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: ${self:service}-${sls:stage}-appointments
+
+    SqsPE:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-${sls:stage}-pe
+        VisibilityTimeout: 180   # >= timeout Lambda
+
+    SqsCL:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-${sls:stage}-cl
+        VisibilityTimeout: 180
+
+    SqsConfirmations:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-${sls:stage}-confirmations
+        VisibilityTimeout: 60
+
+    SubPE:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: { Ref: AppointmentsTopic }
+        Protocol: sqs
+        Endpoint: { "Fn::GetAtt": [ "SqsPE", "Arn" ] }
+        FilterPolicy: { countryISO: ["PE"] }
+
+    SubCL:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: { Ref: AppointmentsTopic }
+        Protocol: sqs
+        Endpoint: { "Fn::GetAtt": [ "SqsCL", "Arn" ] }
+        FilterPolicy: { countryISO: ["CL"] }
+
+    SqsPEPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues: [ { Ref: SqsPE } ]
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: { Service: sns.amazonaws.com }
+              Action: sqs:SendMessage
+              Resource: { "Fn::GetAtt": [ "SqsPE", "Arn" ] }
+              Condition: { ArnEquals: { aws:SourceArn: { Ref: AppointmentsTopic } } }
+
+    SqsCLPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues: [ { Ref: SqsCL } ]
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: { Service: sns.amazonaws.com }
+              Action: sqs:SendMessage
+              Resource: { "Fn::GetAtt": [ "SqsCL", "Arn" ] }
+              Condition: { ArnEquals: { aws:SourceArn: { Ref: AppointmentsTopic } } }
+
+    SqsConfirmationsPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues: [ { Ref: SqsConfirmations } ]
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: { Service: events.amazonaws.com }
+              Action: sqs:SendMessage
+              Resource: { "Fn::GetAtt": [ "SqsConfirmations", "Arn" ] }
+
+    EBRuleConfirmations:
+      Type: AWS::Events::Rule
+      Properties:
+        Name: ${self:service}-${sls:stage}-appointment-confirmed
+        EventPattern:
+          source: ["appointments"]
+          detail-type: ["AppointmentConfirmed"]
+        Targets:
+          - Arn: { "Fn::GetAtt": [ "SqsConfirmations", "Arn" ] }
+            Id: target-sqs-confirmations
+
+    # === SG para Interface Endpoints ===
+    VpceSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: Allow HTTPS from Lambda SG to Interface Endpoints
+        VpcId: vpc-0ae71a19fe660bd3e
+        SecurityGroupIngress:
+          - IpProtocol: tcp
+            FromPort: 443
+            ToPort: 443
+            SourceSecurityGroupId: sg-01f8aab283c76ef9c
+
+    # === Interface Endpoints (PrivateLink) ===
+    VpceEvents:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcId: vpc-0ae71a19fe660bd3e
+        VpcEndpointType: Interface
+        ServiceName: com.amazonaws.${self:provider.region}.events
+        PrivateDnsEnabled: true
+        SubnetIds:
+          - subnet-03b53d12335b65ce4
+          - subnet-0d79de5ec3282306e
+          - subnet-057e1cd59e13d22cb
+          - subnet-0aca62c84fc642785
+          - subnet-035f4e5765a81692f
+          - subnet-01aff156eadd9fec0
+        SecurityGroupIds:
+          - { "Fn::GetAtt": [ "VpceSecurityGroup", "GroupId" ] }
+
+    VpceSSM:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcId: vpc-0ae71a19fe660bd3e
+        VpcEndpointType: Interface
+        ServiceName: com.amazonaws.${self:provider.region}.ssm
+        PrivateDnsEnabled: true
+        SubnetIds:
+          - subnet-03b53d12335b65ce4
+          - subnet-0d79de5ec3282306e
+          - subnet-057e1cd59e13d22cb
+          - subnet-0aca62c84fc642785
+          - subnet-035f4e5765a81692f
+          - subnet-01aff156eadd9fec0
+        SecurityGroupIds:
+          - { "Fn::GetAtt": [ "VpceSecurityGroup", "GroupId" ] }
+
+    VpceKMS:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcId: vpc-0ae71a19fe660bd3e
+        VpcEndpointType: Interface
+        ServiceName: com.amazonaws.${self:provider.region}.kms
+        PrivateDnsEnabled: true
+        SubnetIds:
+          - subnet-03b53d12335b65ce4
+          - subnet-0d79de5ec3282306e
+          - subnet-057e1cd59e13d22cb
+          - subnet-0aca62c84fc642785
+          - subnet-035f4e5765a81692f
+          - subnet-01aff156eadd9fec0
+        SecurityGroupIds:
+          - { "Fn::GetAtt": [ "VpceSecurityGroup", "GroupId" ] }
+
+    VpceSNS:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcId: vpc-0ae71a19fe660bd3e
+        VpcEndpointType: Interface
+        ServiceName: com.amazonaws.${self:provider.region}.sns
+        PrivateDnsEnabled: true
+        SubnetIds:
+          - subnet-03b53d12335b65ce4
+          - subnet-0d79de5ec3282306e
+          - subnet-057e1cd59e13d22cb
+          - subnet-0aca62c84fc642785
+          - subnet-035f4e5765a81692f
+          - subnet-01aff156eadd9fec0
+        SecurityGroupIds:
+          - { "Fn::GetAtt": [ "VpceSecurityGroup", "GroupId" ] }
+
+    # === Gateway Endpoint para DynamoDB (evita NAT/Internet) ===
+    VpcEndpointDynamoDb:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        VpcEndpointType: Gateway
+        VpcId: vpc-0ae71a19fe660bd3e
+        ServiceName:
+          Fn::Sub: com.amazonaws.${AWS::Region}.dynamodb
+        RouteTableIds:
+          - rtb-01e8c80353163acf9

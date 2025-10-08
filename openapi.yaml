@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Rimac Appointments API
+  version: 1.0.0
+  description: >
+    API serverless para agendamiento de citas. POST crea en DynamoDB (pending) y opcionalmente
+    publica evento a SNS; procesadores por país (SQS) guardan en RDS y emiten confirmación vía EventBridge.
+    La confirmación marca la cita como completed en DynamoDB.
+servers:
+  - url: https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com
+    description: API Gateway (invoke URL real)
+paths:
+  /appointments:
+    post:
+      summary: Crear cita
+      operationId: createAppointment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAppointment"
+            examples:
+              pe:
+                value:
+                  insuredId: "INS-PE-8050"
+                  scheduleId: 12345
+                  countryISO: "PE"
+                  email: "user@example.com"
+                  notes: "Paciente con dolor de cabeza"
+      responses:
+        "202":
+          description: Aceptado (pending)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentPendingResponse"
+        "400":
+          description: Payload inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /appointments/{{insuredId}}:
+    get:
+      summary: Listar citas por asegurado
+      operationId: listAppointments
+      parameters:
+        - in: path
+          name: insuredId
+          required: true
+          schema:
+            type: string
+          example: INS-PE-8050
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AppointmentItem"
+                required: [items]
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+components:
+  schemas:
+    CreateAppointment:
+      type: object
+      required: [insuredId, scheduleId, countryISO]
+      properties:
+        insuredId:
+          type: string
+          description: Código del asegurado (5+ caracteres; puede incluir prefijo país)
+          example: INS-PE-8050
+        scheduleId:
+          type: integer
+          description: Identificador del espacio (centro, especialidad, médico, fecha/hora)
+          example: 12345
+        countryISO:
+          type: string
+          enum: [PE, CL]
+        email:
+          type: string
+          format: email
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    AppointmentPendingResponse:
+      type: object
+      required: [status, insuredId, scheduleId, countryISO, createdAt]
+      properties:
+        status:
+          type: string
+          enum: [pending]
+        insuredId:
+          type: string
+        scheduleId:
+          type: integer
+        countryISO:
+          type: string
+          enum: [PE, CL]
+        createdAt:
+          type: string
+          format: date-time
+    AppointmentItem:
+      type: object
+      required: [insuredId, scheduleId, countryISO, status, createdAt]
+      properties:
+        insuredId:
+          type: string
+        scheduleId:
+          type: integer
+        countryISO:
+          type: string
+          enum: [PE, CL]
+        status:
+          type: string
+          enum: [pending, completed]
+        createdAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+          nullable: true
+    ApiError:
+      type: object
+      properties:
+        message: {{ type: string }}
+        code: {{ type: string }}

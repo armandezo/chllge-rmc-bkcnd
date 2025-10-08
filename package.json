@@ -1,0 +1,43 @@
+{
+  "name": "rimac-appointments-ms",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "serverless offline",
+    "build": "tsc -p tsconfig.json",
+    "deploy": "serverless deploy",
+    "remove": "serverless remove",
+    "test": "jest --passWithNoTests",
+    "lint": "eslint . --ext .ts",
+    "docs:serve": "http-server -c-1 .",
+    "seed:rds": "ts-node scripts/seed/seed-rds.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.637.0",
+    "@aws-sdk/client-eventbridge": "^3.637.0",
+    "@aws-sdk/client-sns": "^3.637.0",
+    "@aws-sdk/lib-dynamodb": "^3.637.0",
+    "mysql2": "^3.15.1",
+    "neverthrow": "^6.2.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.9.0",
+    "@types/aws-lambda": "^8.10.137",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.6.2",
+    "eslint": "^9.9.0",
+    "http-server": "^14.1.1",
+    "jest": "^30.2.0",
+    "serverless": "^3",
+    "serverless-offline": "13",
+    "ts-jest": "^29.4.4",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.4"
+  },
+  "packageManager": "yarn@4.10.3+sha512.c38cafb5c7bb273f3926d04e55e1d8c9dfa7d9c3ea1f36a4868fa028b9e5f72298f0b7f401ad5eb921749eb012eb1c3bb74bf7503df3ee43fd600d14a018266f"
+}
