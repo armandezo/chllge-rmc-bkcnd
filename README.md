@@ -16,6 +16,10 @@ Backend **serverless** (Node.js 20 + TypeScript + Serverless v3) para **agendami
 - **URL DE DESPLIEGUE (API Gateway):** `https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com`
   - **Paths:** `/appointments` y `/appointments/{{insuredId}}` (⚠️ sin `/dev`)
 
+> ℹ️ **Nota de navegación:** abrir **sólo** la base URL (`https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com`) devuelve `{{"message":"Not Found"}}` por diseño (no hay handler para `/`).  
+> Para ver una respuesta en el navegador, usa un path válido como `GET https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com/appointments/INS-PE-8050`.  
+> El  `POST /appointments` requiere **body JSON** y debe probarse con cliente HTTP (curl/Postman/PowerShell).
+
 ---
 
 ## 🔌 Endpoints
@@ -101,7 +105,6 @@ graph LR
 
   B --> G[Lambda: list-appointments]
   G --> D
-
 ```
 
 ---
@@ -163,9 +166,9 @@ USE_MEMORY=true corepack yarn dev   # http://localhost:3000
 ```bash
 curl -i -X POST "http://localhost:3000/appointments" \
   -H "Content-Type: application/json" \
-  -d '{{"insuredId":"INS-PE-8050","scheduleId":12345,"countryISO":"PE"}}'
+  -d '{{"insuredId":"INS-LOCAL-1","scheduleId":1001,"countryISO":"PE"}}'
 
-curl -i "http://localhost:3000/appointments/INS-PE-8050"
+curl -i "http://localhost:3000/appointments/INS-LOCAL-1"
 ```
 
 ---
@@ -178,7 +181,7 @@ curl -i "http://localhost:3000/appointments/INS-PE-8050"
     - url: https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com
       description: API Gateway (invoke URL real)
   ```
-- **Swagger UI local**: abrir `docs/swagger.html` (carga `./openapi.yaml`).  
+- **Swagger UI**: `docs/swagger.html` (abrir localmente o como file).  
 - **Postman**: `docs/postman/rimac-appointments.postman_collection.json`.  
   - **Rimac - Dev (AWS)** → `baseUrl = https://gpq5o6djbe.execute-api.us-east-1.amazonaws.com`
   - **Rimac - Local** → `baseUrl = http://localhost:3000`
@@ -278,8 +281,8 @@ corepack yarn deploy --stage dev
 - `USE_PIPELINE=true` → publica a SNS/SQS y activa consumers (en ambientes con infraestructura).
 
 **Credenciales RDS (SSM Parameter Store)**
-- `/rimac/<stage>/rds/pe/{host|user|password|database}`
-- `/rimac/<stage>/rds/cl/{host|user|password|database}`
+- `/rimac/<stage>/rds/pe/{{host|user|password|database}}`
+- `/rimac/<stage>/rds/cl/{{host|user|password|database}}`
 
 > **RDS no se crea por código** (asumido del reto). DynamoDB/SNS/SQS/EventBridge/API Gateway/Lambdas sí están definidos en `serverless.yml`.
 
